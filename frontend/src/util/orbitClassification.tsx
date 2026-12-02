@@ -9,6 +9,8 @@ export const orbitColors: Record<OrbitType, string> = {
   "NEO": "#FF2D78",
 };
 
+export const orbitTypes: OrbitType[] = ["LEO", "MEO", "HEO", "GEO", "NEO"];
+
 export function getOrbitType(elset: Elset): OrbitType {
   if (elset.apoapsis > 38000) return "NEO"; //to avoid classifying too many objects as HEO
   if (elset.eccentricity > 0.25) return "HEO";

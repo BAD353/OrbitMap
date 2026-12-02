@@ -3,21 +3,30 @@ import {
   Viewer as CesiumViewer,
   ImageryLayer,
   IonImageryProvider,
+  Ion
 } from "cesium";
 import { Cesium3DTileset as CesiumTileset } from "cesium";
 import { Viewer, type CesiumComponentRef, useCesium } from "resium";
 import {
   getSatelliteByID,
+  getSatellites,
   launchPropagation,
 } from "../../services";
 import type { Satellite } from "../../types/satellite/satellite";
+import type { SatelliteFilter } from "../../types/satellite/satelliteFilter";
+import type { FilterCategory } from "../../types/satellite/filterCategory";
+import { getDefaultSatelliteFilter } from "../../util/satelliteFilter";
 import { SatelliteLayer } from "./SatelliteLayer";
 import SatelliteSidebar from "./SatelliteSidebar";
+import FilterPopup from "./FilterPopup";
+import InfoPopup from "./InfoPopup";
 
 const MAX_ZOOM_DISTANCE: number = 1000_000_000;
 const MIN_ZOOM_DISTANCE: number = 100_000;
 
 const MIN_TRACKING_ZOOM_DISTANCE: number = 70_000;
+
+Ion.defaultAccessToken = import.meta.env.VITE_CESIUM_ION_TOKEN;
 
 function IonTileset({isSatelliteTracked}:{isSatelliteTracked: boolean}) {
   const { viewer } = useCesium();
@@ -105,6 +114,10 @@ function Globe() {
     Satellite | undefined
   >(undefined);
 
+  const [satelliteFilter, setSatelliteFilter] = useState<SatelliteFilter>(() => getDefaultSatelliteFilter(getSatellites()));
+
+  const [colorMode, setColorMode] = useState<FilterCategory>("orbit");
+
   // const [satellites, setSatellites] = useState<Satellite[]>([]);
 
   useEffect(() => {
@@ -127,6 +140,8 @@ function Globe() {
             setSelectedSatellite(getSatelliteByID(id));
           }}
           selectedSatelliteID={selectedSatelliteIDRef.current}
+          satelliteFilter={satelliteFilter}
+          colorMode={colorMode}
         />
       </Viewer>
       {selectedSatellite && (
@@ -135,6 +150,12 @@ function Globe() {
           setSelectedSatellite(undefined);
         }}/>
       )}
+      <FilterPopup onChange={(newSatelliteFilter: SatelliteFilter)=>{
+        setSatelliteFilter(newSatelliteFilter);
+      }} onColorModeChange={(newColorMode: FilterCategory)=>{
+        setColorMode(newColorMode);
+      }}/>
+      <InfoPopup />
     </div>
   );
 }

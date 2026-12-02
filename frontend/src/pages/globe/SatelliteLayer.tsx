@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import {
   CallbackPositionProperty,
   Cartesian2,
@@ -14,18 +14,33 @@ import {
 } from "cesium";
 import { useCesium } from "resium";
 import { getSatellitePosition, getSatellites } from "../../services";
-import { getOrbitType, orbitColors } from "../../util/orbitClassification";
+import type { SatelliteFilter } from "../../types/satellite/satelliteFilter";
+import type { FilterCategory } from "../../types/satellite/filterCategory";
+import { getSatelliteColor, isSatelliteShown } from "../../util/satelliteFilter";
 
 export function SatelliteLayer({
   onSelect,
   selectedSatelliteID,
+  satelliteFilter,
+  colorMode,
 }: {
   onSelect: (id: string) => void;
   selectedSatelliteID: string | undefined;
+  satelliteFilter: SatelliteFilter;
+  colorMode: FilterCategory;
 }) {
   const { viewer } = useCesium();
 
   const satellites = getSatellites();
+
+  const isShownRef = useRef<boolean[]>([]);
+  const pointsRef = useRef<PointPrimitive[]>([]);
+
+  useEffect(() => {
+    isShownRef.current = satellites.map((satellite) =>
+      isSatelliteShown(satellite, satelliteFilter),
+    );
+  }, [satelliteFilter]);
 
   useEffect(() => {
     if (!viewer) return;
@@ -41,15 +56,15 @@ export function SatelliteLayer({
         position: Cartesian3.ZERO,
         pixelSize: 15,
         color: Color.fromCssColorString(
-          satellite.latestElset
-            ? orbitColors[getOrbitType(satellite.latestElset)]
-            : "#777777",
+          getSatelliteColor(satellite, colorMode),
         ),
         // outlineColor: Color.WHITE,
         // outlineWidth: 2,
         scaleByDistance: new NearFarScalar(200_000, 1.0, 10_000_000, 0.1),
       }),
     );
+
+    pointsRef.current = points;
 
     const removePreRender = viewer.scene.preRender.addEventListener(
       (_scene, time: JulianDate) => {
@@ -60,7 +75,8 @@ export function SatelliteLayer({
         for (let i = 0; i < points.length; i++) {
           if (
             satellites.length > i &&
-            satellites[i].latestECEFPositions.length > 0
+            satellites[i].latestECEFPositions.length > 0 &&
+            isShownRef.current[i]
           ) {
             points[i].show = true;
 
@@ -79,11 +95,20 @@ export function SatelliteLayer({
     }, ScreenSpaceEventType.LEFT_CLICK);
 
     return () => {
+      pointsRef.current = [];
       removePreRender();
       handler.destroy();
       if (!viewer.isDestroyed()) viewer.scene.primitives.remove(collection);
     };
   }, [viewer]);
+
+  useEffect(() => {
+    for (let i = 0; i < pointsRef.current.length; i++) {
+      pointsRef.current[i].color = Color.fromCssColorString(
+        getSatelliteColor(satellites[i], colorMode),
+      );
+    }
+  }, [colorMode]);
 
   useEffect(() => {
     if (!viewer || selectedSatelliteID == undefined) return;
