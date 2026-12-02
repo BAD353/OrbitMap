@@ -2,159 +2,52 @@ from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
 from app.ingestion.fetch_satellite_data import fetch_satellite_data
+from app.ingestion.ingest_satellite_data_range import ingest_satellite_data_range
 from db import pool
 from psycopg import Connection
 
-def elset_fields(record):
-    return (
-        record["NORAD_CAT_ID"],
-        datetime.fromisoformat(record["EPOCH"]).replace(tzinfo=timezone.utc),
-        float(record["INCLINATION"]),
-        float(record["RA_OF_ASC_NODE"]),
-        float(record["ECCENTRICITY"]),
-        float(record["ARG_OF_PERICENTER"]),
-        float(record["MEAN_ANOMALY"]),
-        float(record["MEAN_MOTION"]),
-        float(record["BSTAR"]),
-        int(record["REV_AT_EPOCH"]),
-        float(record["MEAN_MOTION_DOT"]),
-        float(record["MEAN_MOTION_DDOT"]),
-        datetime.fromisoformat(record["CREATION_DATE"]).replace(tzinfo=timezone.utc),
-        int(record["GP_ID"]),
-        float(record["SEMIMAJOR_AXIS"]),
-        float(record["PERIOD"]),
-        float(record["APOAPSIS"]),
-        float(record["PERIAPSIS"]),
-    )
+import logging
+
+logger = logging.getLogger(__name__)
 
 def update_satellite_data(conn: Connection, seeding: bool):
+    logger.info("Updating satellite")
+    print("Print Updating satellite")
+
     new_data = []
     now = datetime.now(timezone.utc)
+    fetch_from = None
 
-    if seeding: # fetch last month if seeding
-        print("Fetching data for seeding:")
-        new_data = fetch_satellite_data(now - timedelta(days=30), now)
+    new_last_creation_date = None
+
+    if seeding: 
+        fetch_from = now - timedelta(days=10)
+        new_last_creation_date = fetch_from
     else:
         last_update, last_creation_date = conn.execute("""
             SELECT updated_at, last_creation_date 
             FROM database_state 
             WHERE id = true
         """).fetchone()
-        if (now - last_update < timedelta(hours=1)):
+
+        # gap too short: ignoring update request
+        if (now - last_update < timedelta(hours=1)): 
             return (False, None)
 
         # fetch for the max time - 1h in case of space-track adding some old elsets retroactively
-        new_data = fetch_satellite_data(last_creation_date - timedelta(hours=1), now) 
-        if len(new_data) == 0:
-            return (False, None)
-
-    print("Fetched", len(new_data),"rows")
-
-    unique_sat_data = {}
-
-    for record in new_data:
-        if not unique_sat_data.get(record["NORAD_CAT_ID"]) or \
-            unique_sat_data.get(record["NORAD_CAT_ID"])["EPOCH"] < record["EPOCH"]:
-            unique_sat_data[record["NORAD_CAT_ID"]] = record
-
-    for record in list(unique_sat_data.values()):
-        conn.execute("""
-            INSERT INTO satellites (
-                norad_id, name, intl_designator, country, 
-                object_type, launch_date, decay_date
-            )
-            VALUES (
-                %s, %s, %s, %s, 
-                %s, %s, %s
-            )
-            ON CONFLICT (norad_id) DO UPDATE SET
-                name = EXCLUDED.name,
-                intl_designator = EXCLUDED.intl_designator,
-                country = EXCLUDED.country,
-                object_type = EXCLUDED.object_type,
-                launch_date = EXCLUDED.launch_date,
-                decay_date = EXCLUDED.decay_date
-        """,
-        (
-            record["NORAD_CAT_ID"],
-            record["OBJECT_NAME"],
-            record["OBJECT_ID"],
-            record["COUNTRY_CODE"],
-            record["OBJECT_TYPE"],
-            datetime.fromisoformat(record["LAUNCH_DATE"])
-            if record["LAUNCH_DATE"] is not None
-            else None,
-            datetime.fromisoformat(record["DECAY_DATE"])
-            if record["DECAY_DATE"] is not None
-            else None
-        )
-        )
-
-    for record in new_data:
-        conn.execute("""
-            INSERT INTO elsets (
-                norad_id, epoch, inclination, right_ascension, 
-                eccentricity, perigee_argument, mean_anomaly, mean_motion, 
-                b_star, rev_num_at_epoch, mean_motion_dot, mean_motion_ddot,
-                creation_date, gp_id, semimajor_axis, period,
-                apoapsis, periapsis
-            )
-            VALUES (
-                %s, %s, %s, %s, 
-                %s, %s, %s, %s, 
-                %s, %s, %s, %s, 
-                %s, %s, %s, %s, 
-                %s, %s
-            )
-            ON CONFLICT DO NOTHING
-        """,
-            elset_fields(record)
-        )
-
-    for record in list(unique_sat_data.values()):
-        conn.execute("""
-            INSERT INTO current_elsets (
-                norad_id, epoch, inclination, right_ascension, 
-                eccentricity, perigee_argument, mean_anomaly, mean_motion, 
-                b_star, rev_num_at_epoch, mean_motion_dot, mean_motion_ddot,
-                creation_date, gp_id, semimajor_axis, period,
-                apoapsis, periapsis
-            )
-            VALUES (
-                %s, %s, %s, %s, 
-                %s, %s, %s, %s, 
-                %s, %s, %s, %s, 
-                %s, %s, %s, %s, 
-                %s, %s
-            )
-            ON CONFLICT (norad_id) DO UPDATE SET
-                epoch = EXCLUDED.epoch,
-                inclination = EXCLUDED.inclination,
-                right_ascension = EXCLUDED.right_ascension,
-                eccentricity = EXCLUDED.eccentricity,
-                perigee_argument = EXCLUDED.perigee_argument,
-                mean_anomaly = EXCLUDED.mean_anomaly,
-                mean_motion = EXCLUDED.mean_motion,
-                b_star = EXCLUDED.b_star,
-                rev_num_at_epoch = EXCLUDED.rev_num_at_epoch,
-                mean_motion_dot = EXCLUDED.mean_motion_dot,
-                mean_motion_ddot = EXCLUDED.mean_motion_ddot,
-                creation_date = EXCLUDED.creation_date,
-                gp_id = EXCLUDED.gp_id,
-                semimajor_axis = EXCLUDED.semimajor_axis,
-                period = EXCLUDED.period,
-                apoapsis = EXCLUDED.apoapsis,
-                periapsis = EXCLUDED.periapsis
-            WHERE current_elsets.epoch < EXCLUDED.epoch
-        """,
-        elset_fields(record)
-        )
+        fetch_from = last_creation_date - timedelta(hours=1) 
+        new_last_creation_date = last_creation_date
 
 
-    new_last_creation_date = max(
-        datetime.fromisoformat(record["CREATION_DATE"])
-        for record in new_data
-    )
+    begin_date = fetch_from
+    while begin_date < now:
+
+        candidate_last_creation_date = ingest_satellite_data_range(conn, begin_date, min(now,begin_date+timedelta(days=1))) 
+        if candidate_last_creation_date is not None:
+            new_last_creation_date = max(new_last_creation_date, candidate_last_creation_date)    
+
+        begin_date += timedelta(days=1)
+
     return (True, new_last_creation_date)
 
 

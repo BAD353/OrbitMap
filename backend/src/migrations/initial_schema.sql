@@ -34,7 +34,7 @@ create table if not exists elsets (
 );
 
 create table if not exists current_elsets (
-    like elsets,
+    like elsets including defaults,
     primary key (norad_id),
     foreign key (norad_id) references satellites
 );

@@ -2,10 +2,12 @@ from typing import Optional
 from app.api.get_all_latest_elsets import get_all_latest_elsets
 from app.api.get_all_latest_satellites import get_all_latest_satellites
 from fastapi import FastAPI
+from logging_config import setup_logging
 from migrations.init_db import initialize_db
 from datetime import datetime, timezone
 from fastapi.middleware.cors import CORSMiddleware
 
+setup_logging()
 initialize_db()
 
 app = FastAPI()
