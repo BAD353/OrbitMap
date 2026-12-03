@@ -1,33 +1,43 @@
 import { useEffect, useRef } from "react";
 import {
   CallbackPositionProperty,
+  CallbackProperty,
   Cartesian2,
   Cartesian3,
   Color,
+  Entity,
   HeadingPitchRoll,
   JulianDate,
   NearFarScalar,
   PointPrimitive,
   PointPrimitiveCollection,
+  Quaternion,
   ScreenSpaceEventHandler,
   ScreenSpaceEventType,
+  TrackingReferenceFrame,
 } from "cesium";
 import { useCesium } from "resium";
-import { getSatellitePosition, getSatellites } from "../../services";
+import { getSatellitePosition, getSatelliteVelocity, getSatellites } from "../../services";
 import type { SatelliteFilter } from "../../types/satellite/satelliteFilter";
 import type { FilterCategory } from "../../types/satellite/filterCategory";
 import { getSatelliteColor, isSatelliteShown } from "../../util/satelliteFilter";
+import { getTrackingOrientation, getTrackingViewFrom } from "../../util/trackingCamera";
+
+const trackingPositionScratch = new Cartesian3();
+const trackingVelocityScratch = new Cartesian3();
 
 export function SatelliteLayer({
   onSelect,
   selectedSatelliteID,
   satelliteFilter,
   colorMode,
+  isTracking,
 }: {
   onSelect: (id: string) => void;
   selectedSatelliteID: string | undefined;
   satelliteFilter: SatelliteFilter;
   colorMode: FilterCategory;
+  isTracking: boolean;
 }) {
   const { viewer } = useCesium();
 
@@ -35,6 +45,7 @@ export function SatelliteLayer({
 
   const isShownRef = useRef<boolean[]>([]);
   const pointsRef = useRef<PointPrimitive[]>([]);
+  const selectedEntityRef = useRef<Entity | undefined>(undefined);
 
   useEffect(() => {
     isShownRef.current = satellites.map((satellite) =>
@@ -111,6 +122,29 @@ export function SatelliteLayer({
   }, [colorMode]);
 
   useEffect(() => {
+    //has to be before the effect that adds the entity, so that tracking stops before the entity is removed
+    if (!viewer || !isTracking || !selectedEntityRef.current) return;
+
+    const entity = selectedEntityRef.current;
+    viewer.trackedEntity = entity;
+
+    return () => {
+      if (viewer.isDestroyed()) return;
+      if (viewer.trackedEntity == entity) {
+        viewer.trackedEntity = undefined;
+        viewer.camera.flyTo({
+          destination: viewer.camera.position, 
+          orientation:viewer.camera.position,
+          duration:0.5, 
+          complete:()=>{
+            // viewer.camera.setView({destination:new Cartesian3(0,0,0),})
+          }
+        });
+      }
+    };
+  }, [viewer, selectedSatelliteID, isTracking]);
+
+  useEffect(() => {
     if (!viewer || selectedSatelliteID == undefined) return;
 
     const entity = viewer.entities.add({
@@ -132,24 +166,34 @@ export function SatelliteLayer({
         outlineColor: Color.WHITE,
         outlineWidth: 2,
       },
-      viewFrom: new Cartesian3(-200_000, 100_000, 200_000),
+      //INERTIAL makes the tracking camera use the orientation below as its frame
+      trackingReferenceFrame: TrackingReferenceFrame.INERTIAL,
+      orientation: new CallbackProperty(
+        (time: JulianDate | undefined, result?: Quaternion) => {
+          const datetime = (time ? JulianDate.toDate(time) : new Date()).getTime();
+          const pos = getSatellitePosition(selectedSatelliteID, datetime, trackingPositionScratch);
+          const velocity = getSatelliteVelocity(selectedSatelliteID, datetime, trackingVelocityScratch);
+          if (!pos || !velocity) return undefined;
+          return getTrackingOrientation(pos, velocity, result);
+        },
+        false,
+      ),
+      viewFrom: new CallbackProperty(
+        (time: JulianDate | undefined, result?: Cartesian3) => {
+          const datetime = (time ? JulianDate.toDate(time) : new Date()).getTime();
+          const pos = getSatellitePosition(selectedSatelliteID, datetime, trackingPositionScratch);
+          if (!pos) return undefined;
+          return getTrackingViewFrom(pos, result);
+        },
+        false,
+      ),
     });
 
-    viewer.trackedEntity = entity;
+    selectedEntityRef.current = entity;
 
     return () => {
+      selectedEntityRef.current = undefined;
       if (viewer.isDestroyed()) return;
-      if (viewer.trackedEntity == entity) {
-        viewer.trackedEntity = undefined;
-        viewer.camera.flyTo({
-          destination: viewer.camera.position, 
-          orientation:viewer.camera.position,
-          duration:0.5, 
-          complete:()=>{
-            // viewer.camera.setView({destination:new Cartesian3(0,0,0),})
-          }
-        });
-      }
       viewer.entities.remove(entity);
     };
   }, [viewer, selectedSatelliteID]);

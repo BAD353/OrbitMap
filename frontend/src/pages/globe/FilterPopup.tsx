@@ -52,7 +52,9 @@ export default function FilterPopup({onChange, onColorModeChange} : {onChange: F
     const newSatelliteFilter = getDefaultSatelliteFilter(getSatellites());
     setSatelliteFilter(newSatelliteFilter);
     setSearch("");
+    setColorMode("orbit");
     onChange(newSatelliteFilter);
+    onColorModeChange("orbit");
   }
 
   function toggleFilter(category: FilterCategory, key: string) {

@@ -15,7 +15,7 @@ import {
 import type { Satellite } from "../../types/satellite/satellite";
 import type { SatelliteFilter } from "../../types/satellite/satelliteFilter";
 import type { FilterCategory } from "../../types/satellite/filterCategory";
-import { getDefaultSatelliteFilter } from "../../util/satelliteFilter";
+import { getDefaultSatelliteFilter, isSatelliteShown } from "../../util/satelliteFilter";
 import { SatelliteLayer } from "./SatelliteLayer";
 import SatelliteSidebar from "./SatelliteSidebar";
 import FilterPopup from "./FilterPopup";
@@ -114,6 +114,8 @@ function Globe() {
     Satellite | undefined
   >(undefined);
 
+  const [isTracking, setTracking] = useState(false);
+
   const [satelliteFilter, setSatelliteFilter] = useState<SatelliteFilter>(() => getDefaultSatelliteFilter(getSatellites()));
 
   const [colorMode, setColorMode] = useState<FilterCategory>("orbit");
@@ -133,25 +135,35 @@ function Globe() {
         resolutionScale={0.75}
         msaaSamples={1}
         >
-        <IonTileset isSatelliteTracked={selectedSatellite !== undefined} />
+        <IonTileset isSatelliteTracked={isTracking} />
         <SatelliteLayer
           onSelect={(id: string) => {
+            if (selectedSatelliteIDRef.current !== id) setTracking(false);
             selectedSatelliteIDRef.current = id;
             setSelectedSatellite(getSatelliteByID(id));
           }}
           selectedSatelliteID={selectedSatelliteIDRef.current}
           satelliteFilter={satelliteFilter}
           colorMode={colorMode}
+          isTracking={isTracking}
         />
       </Viewer>
       {selectedSatellite && (
-        <SatelliteSidebar satellite={selectedSatellite} onClose={()=>{
+        <SatelliteSidebar satellite={selectedSatellite} isTracking={isTracking} onClose={()=>{
           selectedSatelliteIDRef.current = undefined;
           setSelectedSatellite(undefined);
+          setTracking(false);
+        }} onTrack={()=>{
+          setTracking(!isTracking);
         }}/>
       )}
       <FilterPopup onChange={(newSatelliteFilter: SatelliteFilter)=>{
         setSatelliteFilter(newSatelliteFilter);
+        if (selectedSatellite && !isSatelliteShown(selectedSatellite, newSatelliteFilter)) {
+          selectedSatelliteIDRef.current = undefined;
+          setSelectedSatellite(undefined);
+          setTracking(false);
+        }
       }} onColorModeChange={(newColorMode: FilterCategory)=>{
         setColorMode(newColorMode);
       }}/>

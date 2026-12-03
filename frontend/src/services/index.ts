@@ -139,3 +139,34 @@ export function getSatellitePosition(id: number | string,
   // if (id === 0) console.log("running", result);
   return result;
 }
+
+const VELOCITY_STEP: number = 2500;
+const velocityBeforeScratch = new Cartesian3();
+const velocityAfterScratch = new Cartesian3();
+
+export function getSatelliteVelocity(id: number | string, 
+  time: number, 
+  result?: Cartesian3,
+): Cartesian3 | undefined {
+  //meters per second, averaged over a few seconds so that it changes smoothly between the propagated positions
+  let beforeTime = time - VELOCITY_STEP;
+  let afterTime = time + VELOCITY_STEP;
+  let before = getSatellitePosition(id, beforeTime, velocityBeforeScratch);
+  let after = getSatellitePosition(id, afterTime, velocityAfterScratch);
+  if (!before) {
+    beforeTime = time;
+    before = getSatellitePosition(id, beforeTime, velocityBeforeScratch);
+  }
+  if (!after) {
+    afterTime = time;
+    after = getSatellitePosition(id, afterTime, velocityAfterScratch);
+  }
+  if (!before || !after || beforeTime === afterTime) {
+    return undefined;
+  }
+  if(!result) result = new Cartesian3();
+  result.x = (after.x-before.x)/(afterTime-beforeTime)*1000;
+  result.y = (after.y-before.y)/(afterTime-beforeTime)*1000;
+  result.z = (after.z-before.z)/(afterTime-beforeTime)*1000;
+  return result;
+}

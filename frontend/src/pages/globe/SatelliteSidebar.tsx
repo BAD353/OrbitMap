@@ -14,6 +14,12 @@ function formatNumber(value: number | undefined, digits: number, unit: string): 
   return value.toFixed(digits) + unit;
 }
 
+function formatPeriod(period: number | undefined): string {
+  if (period === undefined || period === null || period <= 3 * 60) return formatNumber(period, 1, " min");
+  const totalMinutes = Math.round(period);
+  return Math.floor(totalMinutes / 60) + "h " + (totalMinutes % 60) + "m";
+}
+
 function formatDate(date: Date | undefined): string {
   if (!date || isNaN(date.getTime())) return "-";
   return date.toISOString().slice(0, 10);
@@ -31,7 +37,7 @@ function InfoRow({label, value, color}: {label: string; value: string; color?: s
   );
 }
 
-export default function SatelliteSidebar({satellite, onClose}: {satellite: Satellite; onClose: Function}) {
+export default function SatelliteSidebar({satellite, isTracking, onClose, onTrack}: {satellite: Satellite; isTracking: boolean; onClose: Function; onTrack: Function}) {
   const elset = satellite.latestElset;
   const orbitType = elset ? getOrbitType(elset) : undefined;
   const country = getCountry(satellite);
@@ -64,7 +70,12 @@ export default function SatelliteSidebar({satellite, onClose}: {satellite: Satel
         <InfoRow label="semimajor axis" value={formatNumber(elset?.semimajor_axis, 1, " km")}/>
         <InfoRow label="eccentricity" value={formatNumber(elset?.eccentricity, 5, "")}/>
         <InfoRow label="inclination" value={formatNumber(elset?.inclination, 2, "°")}/>
-        <InfoRow label="period" value={formatNumber(elset?.period, 1, " min")}/>
+        <InfoRow label="period" value={formatPeriod(elset?.period)}/>
+      </div>
+
+      <div className="centered-row" style={isTracking ? styles.activeTrackButton : styles.trackButton} onClick={() => {onTrack();}}>
+        <p className="text subheading" style={styles.trackLabel}>{isTracking ? "Tracking" : "Track"}</p>
+        <img src="/camera.svg" style={styles.trackIcon}/>
       </div>
 
     </div>
@@ -94,6 +105,34 @@ const styles: Record<string, React.CSSProperties> = {
     display: "block",
     width: "1.75rem",
     height: "1.75rem",
+  },
+  trackButton: {
+    justifyContent: "center",
+    gap: "0.5rem",
+    padding: "0.25rem",
+    border: "1px solid var(--border)",
+    cursor: "pointer",
+    userSelect: "none",
+  },
+  activeTrackButton: {
+    justifyContent: "center",
+    gap: "0.5rem",
+    padding: "0.25rem",
+    border: "1px solid var(--yellow)",
+    cursor: "pointer",
+    userSelect: "none",
+  },
+  trackLabel: {
+    fontSize: "0.85rem",
+    lineHeight: "1rem",
+    height: "1rem",
+    position: "relative",
+    top: "0.14rem",
+  },
+  trackIcon: {
+    display: "block",
+    width: "1.25rem",
+    height: "1.25rem",
   },
   infoList: {
     display: "flex",
