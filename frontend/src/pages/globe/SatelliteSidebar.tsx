@@ -1,4 +1,6 @@
+import { useEffect, useState } from "react";
 import type { Satellite } from "../../types/satellite/satellite";
+import { estimateDecay } from "../../services";
 import { getOrbitType, orbitColors } from "../../util/orbitClassification";
 import { getCountry, getCountryColor, getCountryName } from "../../util/countryClassification";
 import { getMission, missionColors, missionNames } from "../../util/missionClassification";
@@ -43,6 +45,26 @@ export default function SatelliteSidebar({satellite, isTracking, onClose, onTrac
   const country = getCountry(satellite);
   const mission = getMission(satellite.info);
 
+  const [estimatedDecay, setEstimatedDecay] = useState<string>("-");
+
+  useEffect(() => {
+    if (!satellite.latestElset) {
+      setEstimatedDecay("-");
+      return;
+    }
+    let cancelled = false;
+
+    setEstimatedDecay("...");
+    estimateDecay(satellite.noradID, (decayDate: Date | undefined) => {
+      if (cancelled) return;
+      setEstimatedDecay(decayDate ? "~" + formatDate(decayDate) : "100+ years");
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [satellite.noradID]);
+
   return (
     <div className="popup-container" style={styles.sidebar}>
       
@@ -61,6 +83,7 @@ export default function SatelliteSidebar({satellite, isTracking, onClose, onTrac
         <InfoRow label="country" value={getCountryName(country)} color={getCountryColor(country)}/>
         <InfoRow label="mission" value={missionNames[mission]} color={missionColors[mission]}/>
         <InfoRow label="launched" value={formatDate(satellite.launchDate)}/>
+        <InfoRow label="est. decay" value={estimatedDecay}/>
       </div>
 
       <div className="divider"/>

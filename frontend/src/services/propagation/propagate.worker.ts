@@ -2,6 +2,48 @@ import {  eciToEcf, gstime, json2satrec, propagate, type OMMJsonObject, type Sat
 import type { PropagateWorkerReturn } from "../../types/worker/propagateWorkerReturn";
 import type { PropagateWorkerRequest } from "../../types/worker/propagateWorkerRequest";
 import type { ECEFState } from "../../types/coordinates/ecef";
+import type { Orbit } from "../../types/orbit/orbit";
+
+const ORBIT_POINT_COUNT: number = 360;
+
+const EARTH_RADIUS: number = 6371; //kilometers
+const DECAY_ALTITUDE: number = 100; //kilometers
+
+const DAY: number = 24 * 60 * 60 * 1000;
+const YEAR: number = 365.25 * DAY;
+
+const DECAY_FIRST_STEP: number = 5 * YEAR;
+const DECAY_MAX_STEP: number = 100 * YEAR;
+const DECAY_PRECISION: number = DAY;
+
+function isDecayed(satrec: SatRec, time: number): boolean {
+  const positionAndVelocity = propagate(satrec, new Date(time));
+
+  //propagation fails when the satellite is not in orbit anymore
+  if (positionAndVelocity == null) return true;
+
+  const pos = positionAndVelocity.position;
+  return Math.sqrt(pos.x*pos.x + pos.y*pos.y + pos.z*pos.z) < EARTH_RADIUS + DECAY_ALTITUDE;
+}
+
+function estimateDecayDate(satrec: SatRec, time: number): number | undefined {
+  //first find a step where the satellite has decayed: 5 years, 10 years, 20 years...
+  let notDecayedStep = 0;
+  let decayedStep = DECAY_FIRST_STEP;
+  while (!isDecayed(satrec, time + decayedStep)) {
+    notDecayedStep = decayedStep;
+    decayedStep = decayedStep * 2;
+    if (decayedStep > DECAY_MAX_STEP) return undefined;
+  }
+
+  //then binary search between the last step in orbit and the first decayed step
+  while (decayedStep - notDecayedStep > DECAY_PRECISION) {
+    const middleStep = (notDecayedStep + decayedStep) / 2;
+    if (isDecayed(satrec, time + middleStep)) decayedStep = middleStep;
+    else notDecayedStep = middleStep;
+  }
+  return time + decayedStep;
+}
 
 let satList: SatRec[] = [];
 let satIDMap: Map<string, number> = new Map();
@@ -71,6 +113,59 @@ self.onmessage = (e: MessageEvent<PropagateWorkerRequest>) => {
         epoch: propagationEpoch.getTime(),
       };
       response.updates.push({noradID:satelliteID, state:latestSatellitePosition});
+    }
+    response.success = true;
+    self.postMessage(response);
+    return;
+  }
+  if (e.data.type == "propagateOrbits") {
+    const orbits: Orbit[] = [];
+    let response: PropagateWorkerReturn = {
+      success: false,
+      updates: [],
+      orbits: orbits,
+    };
+    const orbitList = e.data.orbitList;
+    for (const {satelliteID, time} of orbitList) {
+      const id = satIDMap.get(satelliteID);
+      if (id == undefined) continue;
+
+      const period = 2 * Math.PI / satList[id].no * 60_000; //mean motion is in radians per minute
+
+      const orbit: Orbit = {
+        noradID: satelliteID,
+        points: [],
+        epoch: time,
+      };
+      for (let i = 0; i <= ORBIT_POINT_COUNT; i++) {
+        //half of the revolution is before the time and half is after
+        const propagationEpoch = new Date(time - period / 2 + period * i / ORBIT_POINT_COUNT);
+
+        const positionAndVelocity = propagate(satList[id], propagationEpoch);
+
+        if (positionAndVelocity == null) continue;
+
+        orbit.points.push(positionAndVelocity.position);
+      }
+      orbits.push(orbit);
+    }
+    response.success = true;
+    self.postMessage(response);
+    return;
+  }
+  if (e.data.type == "estimateDecays") {
+    const decays: {noradID: string; decayDate?: number}[] = [];
+    let response: PropagateWorkerReturn = {
+      success: false,
+      updates: [],
+      decays: decays,
+    };
+    const decayList = e.data.decayList;
+    for (const {satelliteID, time} of decayList) {
+      const id = satIDMap.get(satelliteID);
+      if (id == undefined) continue;
+
+      decays.push({noradID:satelliteID, decayDate:estimateDecayDate(satList[id], time)});
     }
     response.success = true;
     self.postMessage(response);

@@ -5,7 +5,6 @@ import {
   IonImageryProvider,
   Ion
 } from "cesium";
-import { Cesium3DTileset as CesiumTileset } from "cesium";
 import { Viewer, type CesiumComponentRef, useCesium } from "resium";
 import {
   getSatelliteByID,
@@ -23,8 +22,6 @@ import InfoPopup from "./InfoPopup";
 
 const MAX_ZOOM_DISTANCE: number = 1000_000_000;
 const MIN_ZOOM_DISTANCE: number = 100_000;
-
-const MIN_TRACKING_ZOOM_DISTANCE: number = 70_000;
 
 Ion.defaultAccessToken = import.meta.env.VITE_CESIUM_ION_TOKEN;
 
@@ -132,6 +129,15 @@ function Globe() {
   return (
     <div style={styles.mapWrapper}>
       <Viewer full timeline={false} ref={ref}
+        animation={false}
+        baseLayerPicker={false}
+        fullscreenButton={false}
+        geocoder={false}
+        homeButton={false}
+        infoBox={false}
+        navigationHelpButton={false}
+        sceneModePicker={false}
+        selectionIndicator={false}
         resolutionScale={0.75}
         msaaSamples={1}
         >
@@ -143,6 +149,7 @@ function Globe() {
             setSelectedSatellite(getSatelliteByID(id));
           }}
           selectedSatelliteID={selectedSatelliteIDRef.current}
+          shownOrbitIDs={selectedSatelliteIDRef.current ? [selectedSatelliteIDRef.current] : []}
           satelliteFilter={satelliteFilter}
           colorMode={colorMode}
           isTracking={isTracking}

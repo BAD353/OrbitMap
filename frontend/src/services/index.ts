@@ -1,6 +1,8 @@
 import { Cartesian3 } from "cesium";
+import { gstime } from "satellite.js";
 import type { Satellite } from "../types/satellite/satellite";
 import type { PropagateWorkerRequest } from "../types/worker/propagateWorkerRequest";
+import type { Orbit } from "../types/orbit/orbit";
 import { createPropagateWrapper } from "./propagation/propagateWrapper";
 import { loadElsetData } from "./storage/loadElsetData";
 import { loadSatelliteData } from "./storage/loadSatelliteData";
@@ -8,6 +10,13 @@ import { interpolateECEF } from "../util/interpolateECEF";
 
 let satelliteList: Satellite[] = [];
 let satelliteIDMap: Map<string, number> = new Map();
+
+let shownOrbitIDs: string[] = [];
+let orbitMap: Map<string, Orbit> = new Map();
+
+const ORBIT_UPDATE_INTERVAL: number = 60_000;
+
+let decayCallbacks: Map<string, (decayDate: Date | undefined) => void> = new Map();
 
 let hasLoaded: boolean = false;
 
@@ -38,6 +47,16 @@ const propagateWrapper = createPropagateWrapper((res) => {
       continue;
     }
     satelliteList[id].latestECEFPositions.push(update.state);
+  }
+  for (let orbit of res.orbits ?? []) {
+    if (!shownOrbitIDs.includes(orbit.noradID)) continue;
+    orbitMap.set(orbit.noradID, orbit);
+  }
+  for (let decay of res.decays ?? []) {
+    const onResult = decayCallbacks.get(decay.noradID);
+    if (onResult == undefined) continue;
+    decayCallbacks.delete(decay.noradID);
+    onResult(decay.decayDate == undefined ? undefined : new Date(decay.decayDate));
   }
 });
 
@@ -80,6 +99,50 @@ export function propagateSatellites() {
   propagateWrapper.send(request);
 }
 
+export function propagateOrbits() {
+  let request: PropagateWorkerRequest = {
+    type: "propagateOrbits",
+    orbitList: [],
+  };
+
+  const now = Date.now();
+
+  for (let satelliteID of shownOrbitIDs) {
+    const orbit = orbitMap.get(satelliteID);
+    //orbits slowly change, so they are updated from time to time
+    if (orbit && now - orbit.epoch < ORBIT_UPDATE_INTERVAL) continue;
+    request.orbitList.push({
+      satelliteID: satelliteID,
+      time: now,
+    });
+  }
+  if (request.orbitList.length == 0) return;
+  propagateWrapper.send(request);
+}
+
+export function setShownOrbits(satelliteIDs: string[]) {
+  shownOrbitIDs = satelliteIDs;
+  for (let satelliteID of orbitMap.keys()) {
+    if (!shownOrbitIDs.includes(satelliteID)) orbitMap.delete(satelliteID);
+  }
+  propagateOrbits();
+}
+
+export function estimateDecay(
+  satelliteID: string, 
+  onResult: (decayDate: Date | undefined) => void, //undefined if it doesn't decay soon enough
+) {
+  decayCallbacks.set(satelliteID, onResult);
+  let request: PropagateWorkerRequest = {
+    type: "estimateDecays",
+    decayList: [{
+      satelliteID: satelliteID,
+      time: Date.now(),
+    }],
+  };
+  propagateWrapper.send(request);
+}
+
 export function getSatellites() {
   return satelliteList;
 }
@@ -93,6 +156,7 @@ let hasLaunchedPropagation = false;
 function continiousPropagation(onUpdate: Function) {
   setInterval(() => {
     propagateSatellites();
+    propagateOrbits();
     onUpdate();
   }, 2500); //about half the span, to distribute load more evenly
 }
@@ -168,5 +232,29 @@ export function getSatelliteVelocity(id: number | string,
   result.x = (after.x-before.x)/(afterTime-beforeTime)*1000;
   result.y = (after.y-before.y)/(afterTime-beforeTime)*1000;
   result.z = (after.z-before.z)/(afterTime-beforeTime)*1000;
+  return result;
+}
+
+export function getOrbitPositions(satelliteID: string, 
+  time: number, 
+  result?: Cartesian3[],
+): Cartesian3[] | undefined {
+  const orbit = orbitMap.get(satelliteID);
+  if (orbit === undefined || orbit.points.length < 2) {
+    return undefined;
+  }
+  //the orbit is stored in ECI, so it is rotated to where the Earth is at the given time
+  const gmst = gstime(new Date(time));
+  const cos = Math.cos(gmst);
+  const sin = Math.sin(gmst);
+
+  if(!result) result = [];
+  result.length = orbit.points.length;
+  for (let i = 0; i < orbit.points.length; i++) {
+    if (!result[i]) result[i] = new Cartesian3();
+    result[i].x = (orbit.points[i].x*cos + orbit.points[i].y*sin)*1000;
+    result[i].y = (-orbit.points[i].x*sin + orbit.points[i].y*cos)*1000;
+    result[i].z = orbit.points[i].z*1000;
+  }
   return result;
 }

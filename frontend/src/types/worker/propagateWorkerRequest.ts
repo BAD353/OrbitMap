@@ -14,4 +14,20 @@ export interface PropagateWorkerPropagateSelected {
   }[];
 }
 
-export type PropagateWorkerRequest = PropagateWorkerSetElements | PropagateWorkerPropagateSelected;
+export interface PropagateWorkerPropagateOrbits {
+  type: "propagateOrbits";
+  orbitList: {
+    satelliteID: string;
+    time: number; //unix, milliseconds
+  }[];
+}
+
+export interface PropagateWorkerEstimateDecays {
+  type: "estimateDecays";
+  decayList: {
+    satelliteID: string;
+    time: number; //unix, milliseconds
+  }[];
+}
+
+export type PropagateWorkerRequest = PropagateWorkerSetElements | PropagateWorkerPropagateSelected | PropagateWorkerPropagateOrbits | PropagateWorkerEstimateDecays;

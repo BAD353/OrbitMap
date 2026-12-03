@@ -6,22 +6,27 @@ import {
   Cartesian3,
   Color,
   Entity,
-  HeadingPitchRoll,
   JulianDate,
+  Material,
   NearFarScalar,
   PointPrimitive,
   PointPrimitiveCollection,
+  Polyline,
+  PolylineCollection,
   Quaternion,
   ScreenSpaceEventHandler,
   ScreenSpaceEventType,
   TrackingReferenceFrame,
 } from "cesium";
 import { useCesium } from "resium";
-import { getSatellitePosition, getSatelliteVelocity, getSatellites } from "../../services";
+import { getOrbitPositions, getSatellitePosition, getSatelliteVelocity, getSatellites, setShownOrbits } from "../../services";
 import type { SatelliteFilter } from "../../types/satellite/satelliteFilter";
 import type { FilterCategory } from "../../types/satellite/filterCategory";
 import { getSatelliteColor, isSatelliteShown } from "../../util/satelliteFilter";
 import { getTrackingOrientation, getTrackingViewFrom } from "../../util/trackingCamera";
+
+const ORBIT_COLOR: string = "#ffd21f";
+const ORBIT_WIDTH: number = 2;
 
 const trackingPositionScratch = new Cartesian3();
 const trackingVelocityScratch = new Cartesian3();
@@ -29,12 +34,14 @@ const trackingVelocityScratch = new Cartesian3();
 export function SatelliteLayer({
   onSelect,
   selectedSatelliteID,
+  shownOrbitIDs,
   satelliteFilter,
   colorMode,
   isTracking,
 }: {
   onSelect: (id: string) => void;
   selectedSatelliteID: string | undefined;
+  shownOrbitIDs: string[];
   satelliteFilter: SatelliteFilter;
   colorMode: FilterCategory;
   isTracking: boolean;
@@ -120,6 +127,49 @@ export function SatelliteLayer({
       );
     }
   }, [colorMode]);
+
+  useEffect(() => {
+    if (!viewer || shownOrbitIDs.length == 0) return;
+
+    setShownOrbits(shownOrbitIDs);
+
+    const collection = new PolylineCollection();
+    viewer.scene.primitives.add(collection);
+
+    const polylines: Polyline[] = shownOrbitIDs.map(() =>
+      collection.add({
+        show: false,
+        width: ORBIT_WIDTH,
+        material: Material.fromType("Color", {
+          color: Color.fromCssColorString(ORBIT_COLOR),
+        }),
+      }),
+    );
+    const orbitPositions: Cartesian3[][] = shownOrbitIDs.map(() => []);
+
+    const removePreRender = viewer.scene.preRender.addEventListener(
+      (_scene, time: JulianDate) => {
+        const datetime = (
+          time ? JulianDate.toDate(time) : new Date()
+        ).getTime();
+        let positions: Cartesian3[] | undefined;
+        for (let i = 0; i < polylines.length; i++) {
+          positions = getOrbitPositions(shownOrbitIDs[i], datetime, orbitPositions[i]);
+          if (!positions) polylines[i].show = false;
+          else {
+            polylines[i].show = true;
+            polylines[i].positions = positions;
+          }
+        }
+      },
+    );
+
+    return () => {
+      removePreRender();
+      setShownOrbits([]);
+      if (!viewer.isDestroyed()) viewer.scene.primitives.remove(collection);
+    };
+  }, [viewer, shownOrbitIDs.join(",")]);
 
   useEffect(() => {
     //has to be before the effect that adds the entity, so that tracking stops before the entity is removed

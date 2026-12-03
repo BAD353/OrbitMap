@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { SatelliteFilter } from "../../types/satellite/satelliteFilter";
 import type { SatelliteCounts } from "../../types/satellite/satelliteCounts";
 import type { FilterCategory } from "../../types/satellite/filterCategory";
@@ -11,9 +11,15 @@ import { countSatellites, getDefaultSatelliteFilter } from "../../util/satellite
 
 const DEFAULT_CHECKBOX_COLOR: string = "rgb(255, 241, 176)";
 
-function FilterCheckbox({label, color, checked, onClick, count}: {label: string; color: string; checked: boolean; onClick: Function; count?: number}) {
+const FILTER_CHANGE_DELAY: number = 250;
+
+function FilterCheckbox({label, color, checked, onClick, onDoubleClick, count}: {label: string; color: string; checked: boolean; onClick: Function; onDoubleClick?: Function; count?: number}) {
   return (
-    <div className="centered-row" style={styles.filterRow} onClick={() => {onClick();}}>
+    <div className="centered-row" style={styles.filterRow} onClick={(event) => {
+      //detail is the number of clicks in a row
+      if (event.detail === 2 && onDoubleClick) onDoubleClick();
+      else onClick();
+    }}>
       <div className="checkbox" style={{
         borderColor: color,
         backgroundColor: checked ? color : "transparent",
@@ -44,16 +50,25 @@ export default function FilterPopup({onChange, onColorModeChange} : {onChange: F
   const [countries] = useState<Country[]>(() => getCountries(getSatellites()));
   const [search, setSearch] = useState<string>("");
 
+  const changeTimeoutRef = useRef<number | undefined>(undefined);
+
+  function changeFilter(newSatelliteFilter: SatelliteFilter) {
+    setSatelliteFilter(newSatelliteFilter);
+    //the globe is updated a bit later, so that the first click of a double click doesn't flash on it
+    clearTimeout(changeTimeoutRef.current);
+    changeTimeoutRef.current = setTimeout(() => {
+      onChange(newSatelliteFilter);
+    }, FILTER_CHANGE_DELAY);
+  }
+
   function matchesSearch(label: string): boolean {
     return label.toLowerCase().includes(search.trim().toLowerCase());
   }
 
   function clearFilters() {
-    const newSatelliteFilter = getDefaultSatelliteFilter(getSatellites());
-    setSatelliteFilter(newSatelliteFilter);
+    changeFilter(getDefaultSatelliteFilter(getSatellites()));
     setSearch("");
     setColorMode("orbit");
-    onChange(newSatelliteFilter);
     onColorModeChange("orbit");
   }
 
@@ -77,8 +92,18 @@ export default function FilterPopup({onChange, onColorModeChange} : {onChange: F
       ...satelliteFilter,
       [category]: newCategoryFilter,
     } as SatelliteFilter;
-    setSatelliteFilter(newSatelliteFilter);
-    onChange(newSatelliteFilter);
+    changeFilter(newSatelliteFilter);
+  }
+
+  function selectAllExcept(category: FilterCategory, key: string) {
+    const newCategoryFilter: Record<string, boolean> = {};
+    for (const k of Object.keys(satelliteFilter[category])) newCategoryFilter[k] = k !== key;
+
+    const newSatelliteFilter = {
+      ...satelliteFilter,
+      [category]: newCategoryFilter,
+    } as SatelliteFilter;
+    changeFilter(newSatelliteFilter);
   }
 
   return (
@@ -132,6 +157,7 @@ export default function FilterPopup({onChange, onColorModeChange} : {onChange: F
           checked={satelliteFilter.orbit[orbitType]}
           count={counts.orbit[orbitType]}
           onClick={() => {toggleFilter("orbit", orbitType);}}
+          onDoubleClick={() => {selectAllExcept("orbit", orbitType);}}
         />
       ))}
       {activeTab === "country" && countries.filter((country) => matchesSearch(getCountryName(country))).map((country) => (
@@ -142,6 +168,7 @@ export default function FilterPopup({onChange, onColorModeChange} : {onChange: F
           checked={satelliteFilter.country[country]}
           count={counts.country[country]}
           onClick={() => {toggleFilter("country", country);}}
+          onDoubleClick={() => {selectAllExcept("country", country);}}
         />
       ))}
       {activeTab === "mission" && missions.filter((mission) => matchesSearch(missionNames[mission])).map((mission) => (
@@ -152,6 +179,7 @@ export default function FilterPopup({onChange, onColorModeChange} : {onChange: F
           checked={satelliteFilter.mission[mission]}
           count={counts.mission[mission]}
           onClick={() => {toggleFilter("mission", mission);}}
+          onDoubleClick={() => {selectAllExcept("mission", mission);}}
         />
       ))}
     </div>

@@ -95,3 +95,10 @@ body {
 .search-input::placeholder {
   color: var(--text);
 }
+
+.cesium-viewer .cesium-performanceDisplay-defaultContainer {
+  top: 1rem;
+  left: 1rem;
+  right: auto;
+  text-align: left;
+}
